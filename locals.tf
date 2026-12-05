@@ -32,10 +32,28 @@ locals {
     if v.transfer_acceleration_enabled
   }
 
-  # Filtro simple: Buckets con políticas personalizadas
-  buckets_with_policies = {
+  # Sentencias adicionales de var.bucket_policies, por bucket.
+  # Se derivan de una variable DISTINTA de s3_buckets_config a propósito: el bucket
+  # no debe depender de ella (ver variables.tf, bucket_policies).
+  # Las claves del for_each salen de las claves del mapa, sin filtrar por el largo de
+  # statements: ese largo puede conocerse recién en el apply (p. ej. cond ? [...] : []).
+  bucket_policy_extra_statements = {
+    for k, v in var.bucket_policies : k => v.statements
+  }
+
+  # Buckets cuya policy se genera en aws_s3_bucket_policy.combined:
+  # los que tienen policy_statements y/o una entrada en bucket_policies
+  buckets_with_combined_policy = {
     for k, v in var.s3_buckets_config : k => v
-    if length(v.policy_statements) > 0
+    if length(v.policy_statements) > 0 || contains(keys(var.bucket_policies), k)
+  }
+
+  # Destinos del documento de policy combinada. Incluye las claves de bucket_policies
+  # que no existen en s3_buckets_config (valor null) para que la precondición de
+  # data.aws_iam_policy_document.bucket_policy las rechace con un mensaje claro.
+  bucket_policy_targets = {
+    for k in distinct(concat(keys(local.buckets_with_combined_policy), keys(var.bucket_policies))) :
+    k => try(var.s3_buckets_config[k], null)
   }
 
   # Filtro simple: Buckets con lifecycle rules

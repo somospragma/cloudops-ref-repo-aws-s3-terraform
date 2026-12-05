@@ -268,3 +268,54 @@ variable "s3_buckets_config" {
     error_message = "CORS allowed_methods solo acepta: GET, PUT, POST, DELETE, HEAD."
   }
 }
+
+# ============================================================================
+# POLÍTICAS DE BUCKET ADICIONALES (VARIABLE SEPARADA)
+# ============================================================================
+
+variable "bucket_policies" {
+  description = <<-EOT
+    Sentencias de bucket policy adicionales por bucket (clave = clave del bucket en s3_buckets_config).
+    Se combinan con Force SSL y con policy_statements en la policy del bucket.
+    Es una variable separada de s3_buckets_config para que el bucket NO dependa de ella: permite que una
+    sentencia referencie recursos que a su vez dependen del bucket (p. ej. el ARN de una distribución de
+    CloudFront en la condición AWS:SourceArn de un OAC) sin formar un ciclo en el grafo de Terraform.
+  EOT
+  type = map(object({
+    statements = list(object({
+      sid       = string
+      effect    = string
+      actions   = list(string)
+      resources = optional(list(string), [])
+
+      principals = optional(object({
+        type        = string
+        identifiers = list(string)
+      }))
+
+      condition = optional(list(object({
+        test     = string
+        variable = string
+        values   = list(string)
+      })), [])
+    }))
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for k, v in var.bucket_policies : alltrue([
+        for s in v.statements : contains(["Allow", "Deny"], s.effect)
+      ])
+    ])
+    error_message = "El effect de cada sentencia en bucket_policies debe ser: Allow, Deny."
+  }
+
+  validation {
+    condition = alltrue([
+      for k, v in var.bucket_policies : length(v.statements) > 0
+    ])
+    error_message = "Cada entrada de bucket_policies debe tener al menos una sentencia en statements (quitá la entrada si no hay nada que agregar)."
+  }
+}

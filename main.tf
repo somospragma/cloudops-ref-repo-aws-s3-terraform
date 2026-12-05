@@ -96,7 +96,7 @@ resource "aws_s3_bucket_policy" "force_ssl_only" {
   provider = aws.project
   for_each = {
     for k, v in var.s3_buckets_config : k => v
-    if v.force_ssl == true && length(v.policy_statements) == 0
+    if v.force_ssl == true && length(v.policy_statements) == 0 && !contains(keys(var.bucket_policies), k)
   }
 
   bucket = aws_s3_bucket.this[each.key].id
@@ -105,10 +105,10 @@ resource "aws_s3_bucket_policy" "force_ssl_only" {
   depends_on = [aws_s3_bucket_public_access_block.this]
 }
 
-# Política combinada (Force SSL + Personalizadas)
+# Política combinada (Force SSL + Personalizadas + bucket_policies)
 resource "aws_s3_bucket_policy" "combined" {
   provider = aws.project
-  for_each = local.buckets_with_policies
+  for_each = local.buckets_with_combined_policy
 
   bucket = aws_s3_bucket.this[each.key].id
   policy = data.aws_iam_policy_document.bucket_policy[each.key].json
