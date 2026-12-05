@@ -268,3 +268,42 @@ variable "s3_buckets_config" {
     error_message = "CORS allowed_methods solo acepta: GET, PUT, POST, DELETE, HEAD."
   }
 }
+
+# ============================================================================
+# OBJETOS S3 OPCIONALES (SEMILLAS / PLACEHOLDERS)
+# ============================================================================
+
+variable "s3_objects" {
+  description = <<-EOT
+    Objetos S3 opcionales para "sembrar" archivos chicos (p. ej. un artefacto placeholder que luego
+    sobrescribe un pipeline de CI/CD). Clave = identificador lógico del objeto (estable, no cambia su dirección).
+    - bucket: clave del bucket en s3_buckets_config.
+    - key: clave (ruta) del objeto dentro del bucket.
+    - Exactamente uno de content, content_base64 o source (ruta local).
+    - source_hash: hash para detectar cambios de contenido (p. ej. filemd5(source)); en buckets con KMS usar este
+      atributo en lugar de etag.
+    - ignore_changes: si es true, Terraform solo crea el objeto y no revierte cambios posteriores del contenido
+      ni de content_type/tags (útil cuando otro proceso lo sobrescribe). Quitar el objeto del mapa lo elimina.
+  EOT
+  type = map(object({
+    bucket         = string
+    key            = string
+    content        = optional(string)
+    content_base64 = optional(string)
+    source         = optional(string)
+    content_type   = optional(string)
+    source_hash    = optional(string)
+    tags           = optional(map(string), {})
+    ignore_changes = optional(bool, false)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_objects :
+      length([for x in [v.content, v.content_base64, v.source] : x if x != null]) == 1
+    ])
+    error_message = "Cada objeto de s3_objects debe definir exactamente uno de: content, content_base64, source."
+  }
+}

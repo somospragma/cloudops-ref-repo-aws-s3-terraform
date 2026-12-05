@@ -87,6 +87,7 @@ terraform-aws-s3-buckets-core/
 ├── outputs.tf               # Salidas del módulo
 ├── providers.tf             # Configuración de providers
 ├── variables.tf             # Variables de entrada
+├── tests/                   # terraform test (mock_provider); tests/moved/: harness del bloque moved
 └── sample/                  # Directorio ejemplo
     ├── README.md            # Documentación ejemplo
     ├── data.tf              # Datos del ejemplo
@@ -147,6 +148,7 @@ provider "aws" {
 | Nombre | Descripción | Tipo | Requerido | Default |
 |--------|-------------|------|-----------|---------|
 | s3_buckets_config | Configuración de buckets S3 | map(object()) | ✅ | - |
+| s3_objects | Objetos S3 opcionales (semillas / placeholders) | map(object()) | ❌ | `{}` |
 
 ## Estructura de Configuración
 
@@ -310,6 +312,55 @@ s3_buckets_config = {
 }
 ```
 
+### Objetos S3 opcionales (`s3_objects`)
+
+Permite "sembrar" archivos chicos en los buckets del módulo, por ejemplo un artefacto placeholder que luego sobrescribe un pipeline de CI/CD. Es opcional (default `{}`); sin la variable no se crea ningún objeto.
+
+```hcl
+s3_objects = {
+  "bootstrap" = {                              # identificador lógico (estable)
+    bucket         = "artifacts"               # clave en s3_buckets_config
+    key            = "bootstrap/dummy.zip"
+    source         = "${path.module}/lambda/dummy.zip"
+    source_hash    = filemd5("${path.module}/lambda/dummy.zip")
+    content_type   = "application/zip"
+    tags           = { purpose = "bootstrap" }
+    ignore_changes = true                      # solo crear; no revertir cambios posteriores
+  }
+  "readme" = {
+    bucket  = "artifacts"
+    key     = "docs/README.txt"
+    content = "texto de ejemplo"
+  }
+}
+```
+
+- Cada objeto define exactamente uno de `content`, `content_base64` o `source` (se rechaza otra combinación).
+- `bucket` debe ser una clave de `s3_buckets_config`; si no existe, el plan falla con un mensaje claro.
+- `ignore_changes = true` crea el objeto en `aws_s3_object.seeded`, que ignora cambios posteriores de contenido, `content_type` y tags (el bloque `lifecycle` no admite valores dinámicos, por eso es un recurso aparte). Por defecto (`false`) Terraform mantiene el contenido (`aws_s3_object.this`). Quitar el objeto del mapa lo elimina del bucket en ambos casos.
+- En buckets con KMS, usar `source_hash` en lugar de `etag` para detectar cambios de contenido.
+- Pensado para archivos chicos; no es un mecanismo de despliegue de contenido.
+- Con versionado habilitado, quitar un objeto del mapa crea un delete marker en lugar de borrar las versiones (comportamiento estándar de `aws_s3_object`).
+- `s3_objects = null` equivale a `{}`.
+
+#### Cambiar `ignore_changes` de un objeto que ya existe
+
+Cambiar `ignore_changes` de un objeto existente lo mueve entre `aws_s3_object.this` y `aws_s3_object.seeded`. Sin más, Terraform planifica `destroy` de una dirección y `create` de la otra sobre el MISMO bucket y key, sin dependencia entre ambos. Según el orden, el objeto puede terminar borrado, y al pasar de `seeded` a `this` se vuelve a subir el contenido semilla, pisando lo que haya dejado el pipeline. Esto sale del análisis del grafo de Terraform; no se probó contra AWS (sí se comprobó con `mock_provider` que el objeto se recrea: ver `tests/s3_objects.tftest.hcl`).
+
+Forma segura: agregar, en el root del consumidor y junto con el cambio de `ignore_changes`, un bloque `moved` entre las dos direcciones del módulo (la clave del objeto es del consumidor, por eso el módulo no puede traerlo):
+
+```hcl
+# ignore_changes pasa de false a true para la clave "bootstrap"
+moved {
+  from = module.s3.aws_s3_object.this["bootstrap"]
+  to   = module.s3.aws_s3_object.seeded["bootstrap"]
+}
+```
+
+Para el sentido contrario (`true` a `false`) se invierten `from` y `to`. El bloque se agrega en el mismo cambio, no antes (si el objeto de `from` sigue declarado, Terraform rechaza el bloque), y puede quitarse después de aplicar. Verificado con `terraform test` + `mock_provider` (Terraform 1.14.2 y 1.11.4; `tests/moved.tftest.hcl` usa `state_key` y requiere Terraform >= 1.9): con el bloque el objeto no se recrea. Alternativa equivalente: `terraform state mv`.
+
+- Output: `s3_objects` (bucket y key de cada objeto).
+
 ## Valores de Salida
 | Nombre | Descripción | Tipo |
 |--------|-------------|------|
@@ -328,6 +379,7 @@ s3_buckets_config = {
 | buckets_with_logging | Buckets con Access Logging | map(object) |
 | buckets_with_notifications | Buckets con notificaciones (Lambda, SQS, SNS, EventBridge) | map(object) |
 | buckets_with_cors | Buckets con configuración CORS | map(object) |
+| s3_objects | Objetos S3 creados desde `s3_objects` (bucket y key) | map(object) |
 | module_summary | Resumen de configuración | object |
 | account_id | ID de cuenta AWS | string |
 | region | Región AWS | string |

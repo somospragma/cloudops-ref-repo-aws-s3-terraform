@@ -5,6 +5,22 @@ Todos los cambios notables a este módulo serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - Propuesto
+
+### Added
+- Variable opcional `s3_objects` (default `{}`) para crear objetos S3 pequeños ("semillas"/placeholders): `bucket` (clave de `s3_buckets_config`), `key`, uno de `content` / `content_base64` / `source`, `content_type`, `source_hash`, `tags` e `ignore_changes`
+- Recursos `aws_s3_object.this` (gestionados) y `aws_s3_object.seeded` (`ignore_changes = true`: no revierten cambios posteriores del contenido)
+- Output `s3_objects` (bucket, key y version_id de cada objeto)
+- `nullable = false` en `s3_objects` (`null` equivale a `{}`)
+- Documentado cómo cambiar `ignore_changes` de un objeto existente sin recrearlo (bloque `moved` en el root del consumidor) y probado con `tests/moved.tftest.hcl`
+- Validación de que cada objeto defina exactamente un origen de contenido, y precondición que rechaza buckets inexistentes en `s3_buckets_config`
+- `tests/s3_objects.tftest.hcl` (`terraform test` con `mock_provider`)
+
+### Compatibilidad
+- Sin cambios para quien no usa `s3_objects`: no se crea ningún recurso nuevo, mismas direcciones y mismos atributos
+- Se agrega el output `s3_objects` (vale `{}` si no se usa la variable)
+- No cambian `required_version` ni la versión mínima del provider (`content`, `content_base64`, `source`, `source_hash` y `content_type` existen en `aws_s3_object` en el provider v5.0.0, verificado leyendo su código; no se probó contra AWS)
+
 ## [Unreleased]
 
 ### Added

@@ -373,3 +373,64 @@ resource "aws_s3_bucket_notification" "this" {
     }
   }
 }
+
+# ============================================================================
+# OBJETOS S3 OPCIONALES (SEMILLAS / PLACEHOLDERS)
+# ============================================================================
+
+# Objetos gestionados: Terraform mantiene su contenido
+resource "aws_s3_object" "this" {
+  provider = aws.project
+  for_each = { for k, v in var.s3_objects : k => v if !v.ignore_changes }
+
+  bucket         = aws_s3_bucket.this[each.value.bucket].id
+  key            = each.value.key
+  content        = each.value.content
+  content_base64 = each.value.content_base64
+  source         = each.value.source
+  content_type   = each.value.content_type
+  source_hash    = each.value.source_hash
+  tags           = each.value.tags
+
+  lifecycle {
+    precondition {
+      condition     = contains(keys(var.s3_buckets_config), each.value.bucket)
+      error_message = "s3_objects['${each.key}'] referencia el bucket '${each.value.bucket}', que no existe en s3_buckets_config."
+    }
+  }
+
+  depends_on = [
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_versioning.this
+  ]
+}
+
+# Objetos "semilla": se crean una vez y Terraform no revierte cambios posteriores
+# (el bloque lifecycle no admite valores dinámicos, por eso es un recurso aparte)
+resource "aws_s3_object" "seeded" {
+  provider = aws.project
+  for_each = { for k, v in var.s3_objects : k => v if v.ignore_changes }
+
+  bucket         = aws_s3_bucket.this[each.value.bucket].id
+  key            = each.value.key
+  content        = each.value.content
+  content_base64 = each.value.content_base64
+  source         = each.value.source
+  content_type   = each.value.content_type
+  source_hash    = each.value.source_hash
+  tags           = each.value.tags
+
+  lifecycle {
+    precondition {
+      condition     = contains(keys(var.s3_buckets_config), each.value.bucket)
+      error_message = "s3_objects['${each.key}'] referencia el bucket '${each.value.bucket}', que no existe en s3_buckets_config."
+    }
+
+    ignore_changes = [content, content_base64, source, source_hash, etag, content_type, tags, tags_all]
+  }
+
+  depends_on = [
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_versioning.this
+  ]
+}

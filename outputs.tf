@@ -101,3 +101,12 @@ output "buckets_with_notifications" {
     }
   }
 }
+
+# Objetos S3 opcionales
+output "s3_objects" {
+  description = "Objetos S3 creados a partir de s3_objects (gestionados y semilla)"
+  value = merge(
+    { for k, v in aws_s3_object.this : k => { bucket = v.bucket, key = v.key, version_id = v.version_id } },
+    { for k, v in aws_s3_object.seeded : k => { bucket = v.bucket, key = v.key, version_id = v.version_id } }
+  )
+}
