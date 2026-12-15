@@ -51,6 +51,8 @@ variable "s3_buckets_config" {
   type = map(object({
     # Configuración básica
     force_destroy = optional(bool, false)
+    # Región del bucket (opcional). Null usa la región del provider. Útil para el bucket destino de una réplica.
+    region = optional(string, null)
 
     # Cifrado (OBLIGATORIO por seguridad)
     encryption_enabled = optional(bool, true)
@@ -65,6 +67,16 @@ variable "s3_buckets_config" {
     # Public Access Block (OBLIGATORIO por seguridad)
     block_public_access = optional(bool, true)
 
+    # Replicación hacia otro bucket del módulo (opcional)
+    replication = optional(object({
+      role_arn                  = string
+      destination_bucket        = string
+      rule_id                   = optional(string, "replication")
+      prefix                    = optional(string, "")
+      delete_marker_replication = optional(bool, true)
+      storage_class             = optional(string, null)
+      replica_kms_key_arn       = optional(string, null)
+    }), null)
     # Políticas de seguridad
     force_ssl = optional(bool, true)
     policy_statements = optional(list(object({
@@ -230,6 +242,41 @@ variable "s3_buckets_config" {
   validation {
     condition = alltrue([
       for k, v in var.s3_buckets_config :
+      v.region == null ? true : can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", v.region))
+    ])
+    error_message = "La región del bucket debe tener un formato válido, por ejemplo us-west-2."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_buckets_config :
+      v.replication == null ? true : (
+        contains(keys(var.s3_buckets_config), v.replication.destination_bucket) &&
+        v.replication.destination_bucket != k
+      )
+    ])
+    error_message = "El destino de la replicación debe ser otra clave de s3_buckets_config."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_buckets_config :
+      v.replication == null ? true : (
+        v.versioning_enabled && var.s3_buckets_config[v.replication.destination_bucket].versioning_enabled
+      )
+    ])
+    error_message = "La replicación exige versionado en el bucket de origen y en el de destino."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_buckets_config :
+      v.replication == null ? true : (
+        v.encryption_type == "AES256" || v.replication.replica_kms_key_arn != null
+      )
+    ])
+    error_message = "Si el bucket de origen se cifra con KMS, la replicación debe indicar replica_kms_key_arn."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_buckets_config :
       contains(["BucketOwnerEnforced", "BucketOwnerPreferred", "ObjectWriter"], v.object_ownership)
     ])
     error_message = "Object ownership debe ser: BucketOwnerEnforced, BucketOwnerPreferred, ObjectWriter."
@@ -268,3 +315,38 @@ variable "s3_buckets_config" {
     error_message = "CORS allowed_methods solo acepta: GET, PUT, POST, DELETE, HEAD."
   }
 }
+
+variable "external_policy_statements" {
+  description = "Declaraciones de política por bucket (clave = clave de s3_buckets_config) que dependen de recursos creados después, por ejemplo la distribución de CloudFront que lee con OAC. Va aparte de s3_buckets_config para no crear un ciclo."
+  type = map(list(object({
+    sid       = string
+    effect    = string
+    actions   = list(string)
+    resources = optional(list(string), [])
+    principals = optional(object({
+      type        = string
+      identifiers = list(string)
+    }))
+    condition = optional(list(object({
+      test     = string
+      variable = string
+      values   = list(string)
+    })), [])
+  })))
+  default = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.external_policy_statements : contains(keys(var.s3_buckets_config), k)
+    ])
+    error_message = "Cada clave de external_policy_statements debe ser una clave de s3_buckets_config."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for k, stmts in var.external_policy_statements : [
+        for st in stmts : contains(["Allow", "Deny"], st.effect)
+      ]
+    ]))
+    error_message = "El effect de cada declaración debe ser Allow o Deny."
+  }
+}
+

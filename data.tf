@@ -102,4 +102,34 @@ data "aws_iam_policy_document" "bucket_policy" {
       }
     }
   }
+
+  # Declaraciones que dependen de recursos creados después (ej. la distribución de CloudFront). Llegan por una
+  # variable aparte para no crear un ciclo con aws_s3_bucket.
+  dynamic "statement" {
+    for_each = lookup(var.external_policy_statements, each.key, [])
+    content {
+      sid     = statement.value.sid
+      effect  = statement.value.effect
+      actions = statement.value.actions
+      resources = length(statement.value.resources) > 0 ? statement.value.resources : [
+        aws_s3_bucket.this[each.key].arn,
+        "${aws_s3_bucket.this[each.key].arn}/*"
+      ]
+      dynamic "principals" {
+        for_each = statement.value.principals != null ? [statement.value.principals] : []
+        content {
+          type        = principals.value.type
+          identifiers = principals.value.identifiers
+        }
+      }
+      dynamic "condition" {
+        for_each = statement.value.condition
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
+    }
+  }
 }

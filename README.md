@@ -310,6 +310,55 @@ s3_buckets_config = {
 }
 ```
 
+## Políticas externas, región y replicación
+
+### Política que depende de otro recurso (`external_policy_statements`)
+Una política que nombra la distribución de CloudFront que lee el bucket con OAC no puede ir en `s3_buckets_config.policy_statements`: la distribución depende del bucket y la política de la distribución, y Terraform detecta un ciclo. `external_policy_statements` es una variable aparte, que solo lee la política y no el bucket.
+
+```hcl
+module "s3" {
+  source = "git::https://github.com/somospragma/cloudops-ref-repo-aws-s3-terraform.git?ref=<tag>"
+  # ...
+  s3_buckets_config = {
+    content = { force_ssl = false }
+  }
+  external_policy_statements = {
+    content = [{
+      sid       = "AllowCloudFrontRead"
+      effect    = "Allow"
+      actions   = ["s3:GetObject"]
+      resources = ["arn:aws:s3:::acme-pay-dev-s3-content/*"]
+      principals = { type = "Service", identifiers = ["cloudfront.amazonaws.com"] }
+      condition  = [{ test = "StringEquals", variable = "AWS:SourceArn", values = [module.cloudfront.cloudfront_info["site"].cloudfront_arn] }]
+    }]
+  }
+}
+```
+Con `force_ssl = true` la política del módulo incluye también la denegación de conexiones sin TLS. Los `resources` vacíos apuntan al bucket y sus objetos.
+
+### Bucket en otra región y replicación
+`region` crea el bucket y todas sus configuraciones en esa región, con el mismo provider (requiere provider AWS 6 o superior). `replication` replica un bucket del módulo hacia otro, normalmente uno con `region` distinta.
+
+```hcl
+s3_buckets_config = {
+  content = {
+    encryption_type    = "KMS"
+    kms_key_id         = "arn:aws:kms:us-east-1:123456789012:key/..."
+    replication = {
+      role_arn            = "arn:aws:iam::123456789012:role/acme-pay-dev-s3-replication"
+      destination_bucket  = "backup"
+      replica_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/..."
+    }
+  }
+  backup = {
+    region             = "us-west-2"
+    encryption_type    = "KMS"
+    kms_key_id         = "arn:aws:kms:us-west-2:123456789012:key/..."
+  }
+}
+```
+El rol de replicación lo recibe el módulo: no lo crea. Ambos buckets deben tener versionado, y con KMS en el origen hay que indicar `replica_kms_key_arn`.
+
 ## Valores de Salida
 | Nombre | Descripción | Tipo |
 |--------|-------------|------|
