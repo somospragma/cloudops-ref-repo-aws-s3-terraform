@@ -6,6 +6,8 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.1.0] - 2026-12-17
 ### Added
 - `external_policy_statements`: declaraciones de política por bucket en una variable aparte de `s3_buckets_config`, para las que dependen de recursos creados después (por ejemplo la distribución de CloudFront con OAC). Evita el ciclo entre el módulo y esos recursos.
 - `region` opcional por bucket: crea el bucket y sus configuraciones en otra región con un único provider.
