@@ -35,7 +35,12 @@ locals {
   # Filtro simple: Buckets con políticas personalizadas
   buckets_with_policies = {
     for k, v in var.s3_buckets_config : k => v
-    if length(v.policy_statements) > 0
+    if length(v.policy_statements) + length(lookup(var.external_policy_statements, k, [])) > 0
+  }
+  # Filtro simple: Buckets con replicación
+  buckets_with_replication = {
+    for k, v in var.s3_buckets_config : k => v
+    if v.replication != null
   }
 
   # Filtro simple: Buckets con lifecycle rules

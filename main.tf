@@ -5,6 +5,7 @@
 # Buckets S3 principales
 resource "aws_s3_bucket" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = var.s3_buckets_config
 
   bucket        = local.resource_names[each.key]
@@ -27,6 +28,7 @@ resource "aws_s3_bucket" "this" {
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = var.s3_buckets_config
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -47,6 +49,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 
 resource "aws_s3_bucket_public_access_block" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = var.s3_buckets_config
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -62,6 +65,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
 
 resource "aws_s3_bucket_versioning" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = var.s3_buckets_config
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -77,6 +81,7 @@ resource "aws_s3_bucket_versioning" "this" {
 
 resource "aws_s3_bucket_ownership_controls" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = var.s3_buckets_config
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -94,9 +99,10 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 # Política solo Force SSL
 resource "aws_s3_bucket_policy" "force_ssl_only" {
   provider = aws.project
+  region   = each.value.region
   for_each = {
     for k, v in var.s3_buckets_config : k => v
-    if v.force_ssl == true && length(v.policy_statements) == 0
+    if v.force_ssl == true && length(v.policy_statements) + length(lookup(var.external_policy_statements, k, [])) == 0
   }
 
   bucket = aws_s3_bucket.this[each.key].id
@@ -108,6 +114,7 @@ resource "aws_s3_bucket_policy" "force_ssl_only" {
 # Política combinada (Force SSL + Personalizadas)
 resource "aws_s3_bucket_policy" "combined" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_policies
 
   bucket = aws_s3_bucket.this[each.key].id
@@ -122,6 +129,7 @@ resource "aws_s3_bucket_policy" "combined" {
 
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_lifecycle
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -224,6 +232,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
 
 resource "aws_s3_bucket_logging" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_logging
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -237,6 +246,7 @@ resource "aws_s3_bucket_logging" "this" {
 
 resource "aws_s3_bucket_accelerate_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_acceleration
   bucket   = aws_s3_bucket.this[each.key].id
   status   = "Enabled"
@@ -248,6 +258,7 @@ resource "aws_s3_bucket_accelerate_configuration" "this" {
 
 resource "aws_s3_bucket_object_lock_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_object_lock
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -268,6 +279,7 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
 
 resource "aws_s3_bucket_intelligent_tiering_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_intelligent_tiering
   bucket   = aws_s3_bucket.this[each.key].id
   name     = each.value.intelligent_tiering_config.name
@@ -309,6 +321,7 @@ resource "aws_s3_bucket_intelligent_tiering_configuration" "this" {
 
 resource "aws_s3_bucket_cors_configuration" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_cors
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -331,6 +344,7 @@ resource "aws_s3_bucket_cors_configuration" "this" {
 
 resource "aws_s3_bucket_notification" "this" {
   provider = aws.project
+  region   = each.value.region
   for_each = local.buckets_with_notifications
   bucket   = aws_s3_bucket.this[each.key].id
 
@@ -373,3 +387,49 @@ resource "aws_s3_bucket_notification" "this" {
     }
   }
 }
+
+# ============================================================================
+# REPLICACIÓN (OPCIONAL)
+# ============================================================================
+# Replica un bucket del módulo hacia otro bucket del módulo, que puede estar en otra región (`region`).
+resource "aws_s3_bucket_replication_configuration" "this" {
+  provider = aws.project
+  region   = each.value.region
+  for_each = local.buckets_with_replication
+  bucket   = aws_s3_bucket.this[each.key].id
+  role     = each.value.replication.role_arn
+  rule {
+    id     = each.value.replication.rule_id
+    status = "Enabled"
+    filter {
+      prefix = each.value.replication.prefix
+    }
+    delete_marker_replication {
+      status = each.value.replication.delete_marker_replication ? "Enabled" : "Disabled"
+    }
+    dynamic "source_selection_criteria" {
+      for_each = each.value.encryption_type != "AES256" ? [1] : []
+      content {
+        sse_kms_encrypted_objects {
+          status = "Enabled"
+        }
+      }
+    }
+    destination {
+      bucket        = aws_s3_bucket.this[each.value.replication.destination_bucket].arn
+      storage_class = each.value.replication.storage_class
+      dynamic "encryption_configuration" {
+        for_each = each.value.replication.replica_kms_key_arn != null ? [1] : []
+        content {
+          replica_kms_key_id = each.value.replication.replica_kms_key_arn
+        }
+      }
+    }
+  }
+  depends_on = [
+    aws_s3_bucket_versioning.this,
+    aws_s3_bucket_policy.combined,
+    aws_s3_bucket_policy.force_ssl_only,
+  ]
+}
+
