@@ -6,6 +6,9 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [1.2.0] - 2026-12-24
+### Added
+- `lifecycle_transition_default_minimum_object_size` opcional por bucket: define el tamaño mínimo de objeto (`all_storage_classes_128K` o `varies_by_storage_class`) a partir del cual las reglas de lifecycle transicionan entre clases de almacenamiento. Con `null` (por defecto) no se envía el argumento y el comportamiento no cambia.
 
 ## [1.1.0] - 2026-12-17
 ### Added

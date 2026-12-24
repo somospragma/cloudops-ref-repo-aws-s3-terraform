@@ -359,6 +359,37 @@ s3_buckets_config = {
 ```
 El rol de replicación lo recibe el módulo: no lo crea. Ambos buckets deben tener versionado, y con KMS en el origen hay que indicar `replica_kms_key_arn`.
 
+### Tamaño mínimo de objeto en transiciones de lifecycle
+
+`lifecycle_transition_default_minimum_object_size` (opcional, por bucket) controla qué objetos pueden transicionar a otra clase de almacenamiento según su tamaño:
+
+| Valor | Efecto |
+|---|---|
+| `null` (por defecto) | No se envía el argumento. Se mantiene el comportamiento actual del módulo y del provider. |
+| `all_storage_classes_128K` | Los objetos de menos de 128 KB no transicionan a ninguna clase. |
+| `varies_by_storage_class` | Se aplica el mínimo de cada clase: 128 KB para `STANDARD_IA`, sin mínimo para `GLACIER` y `DEEP_ARCHIVE`. |
+
+Con `GLACIER` o `DEEP_ARCHIVE`, cada objeto suma unos 40 KB de metadata, y `DEEP_ARCHIVE` cobra un mínimo de 180 días. Archivar muchos objetos pequeños puede costar más que dejarlos en `STANDARD`.
+
+```hcl
+s3_buckets_config = {
+  workload = {
+    lifecycle_transition_default_minimum_object_size = "all_storage_classes_128K"
+    lifecycle_rules = [
+      {
+        id                           = "archive-after-1y"
+        status                       = "Enabled"
+        prefix                       = "tenants/"
+        transition_deep_archive_days = 365
+        expiration_days              = 1825
+      }
+    ]
+  }
+}
+```
+
+Cambiar este valor en un bucket existente modifica la configuración de lifecycle completa del bucket, y S3 evalúa las reglas con el nuevo mínimo en su siguiente ejecución.
+
 ## Valores de Salida
 | Nombre | Descripción | Tipo |
 |--------|-------------|------|

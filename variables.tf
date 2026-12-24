@@ -125,6 +125,11 @@ variable "s3_buckets_config" {
       abort_incomplete_multipart_upload_days = optional(number, 7)
     })), [])
 
+    # Tamaño mínimo de objeto para transicionar entre clases de almacenamiento.
+    # null = no se envía el argumento y el provider/S3 aplican su valor por defecto.
+    # Valores: all_storage_classes_128K | varies_by_storage_class
+    lifecycle_transition_default_minimum_object_size = optional(string, null)
+
     # Access Logging
     enable_logging = optional(bool, false)
     log_bucket     = optional(string, null)
@@ -288,6 +293,17 @@ variable "s3_buckets_config" {
       v.object_lock_configuration != null ? contains(["GOVERNANCE", "COMPLIANCE"], v.object_lock_configuration.mode) : true
     ])
     error_message = "Object lock mode debe ser: GOVERNANCE, COMPLIANCE."
+  }
+
+  validation {
+    condition = alltrue([
+      for k, v in var.s3_buckets_config :
+      v.lifecycle_transition_default_minimum_object_size == null ? true : contains(
+        ["all_storage_classes_128K", "varies_by_storage_class"],
+        v.lifecycle_transition_default_minimum_object_size
+      )
+    ])
+    error_message = "lifecycle_transition_default_minimum_object_size debe ser null, all_storage_classes_128K o varies_by_storage_class."
   }
 
   validation {
