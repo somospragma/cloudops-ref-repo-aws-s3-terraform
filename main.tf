@@ -133,6 +133,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   for_each = local.buckets_with_lifecycle
   bucket   = aws_s3_bucket.this[each.key].id
 
+  # null = argumento omitido (comportamiento por defecto del provider)
+  transition_default_minimum_object_size = each.value.lifecycle_transition_default_minimum_object_size
+
   dynamic "rule" {
     for_each = each.value.lifecycle_rules
     content {
